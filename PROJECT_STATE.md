@@ -1,4 +1,4 @@
-# 📌 Состояние проекта (v13)
+# 📌 Состояние проекта (v14)
 
 ## 🎯 Цель
 Универсальная обвязка для ботов EVE Online. Сменные пакеты поведения поверх общего ядра. **Порядок: сначала автопилот, потом Бездна.** Стек: Sanderling (память) + DeepSeek (LLM) + OpenSpec (спеки).
@@ -8,6 +8,18 @@
 - `ABYSS-STAGE-1.md` — аналитика Бездны Этап 1 (Kestrel, T0 Dark, ракетный путь).
 - `REFACTOR-PLAN.md` — план разбиения `parser.py` на `core/parser/`.
 - `README.md` — как запустить.
+
+**Изменения v13 → v14:**
+- Путь к исходникам Sanderling: `D:\develop\Sanderling-main\` (было `D:\develop\eve\Sanderling-main\`).
+- Окружение: .NET SDK 10.0.405, WindowsDesktop 10.0.16; `corepack` и `winget` отсутствуют.
+- `pnpm` ставится через `npm install -g pnpm@12.23.0`.
+- Python 3.15.3, pip был потерян — восстановлен (`ensurepip`); pythonnet 3.2.1, pydirectinput 1.0.4.
+- OpenSpec: `@fission-ai/openspec@2.4.0` (было 2.3.0), 7 навыков восстановлены через `openspec update`.
+- DSH: фактическая версия `0.2.2-rc.5`.
+- `lib/` фактически **в git** (DLL обновлён `publish`).
+- `packs/autopilot/` — пусто (только `__pycache__`), v1 писать заново.
+- Добавлен `tools/check_lib.py`.
+- Git: `safe.directory` для `D:/develop/eve`.
 
 ---
 
@@ -28,6 +40,7 @@ Phase 3 (context_menus)               → ✅ готово, live
 Spike pydirectinput (5 скриптов)      → ✅ пройден, v0 автопилот летает
 Core layer (action/pack/actuator/     → ✅ готово, все тесты прошли
     source/runtime)
+Сборка Sanderling DLL + импорт        → ✅ проверено (v14)
 Автопилот v1 (формальный, на core)    → СЛЕДУЮЩИЙ ШАГ
 Phase 3 (targets, inventory, tooltips) → после v1
 packs/abyss (Kestrel T0 Dark)         → основная цель
@@ -38,40 +51,67 @@ packs/abyss (Kestrel T0 Dark)         → основная цель
 **Что сделано за последние итерации:**
 - **Spike pydirectinput** — 5 скриптов (`tools/spike_*.py`) — доказали: координаты Sanderling 1:1 с экраном, ПКМ→меню→клик работает, v0 автопилот (без формального core) летает.
 - **Core layer** — формализован поверх spike-знаний: `Action` (данные) → `BehaviorPack` (Protocol) → `Actuator` (исполнение) → `Source` (GameState) → `Runtime` (цикл). Все 5 файлов созданы и протестированы (mock + live).
+- **Сборка Sanderling** — переустановлен .NET SDK 10.0.405, `dotnet build`/`publish` проходят, DLL в `lib` обновлён.
 
 ---
 
 ## ✅ Окружение (Windows 10 LTSC x64)
-- Node.js 26.13.1, npm 11.20, pnpm 12.23, Corepack, Git 2.56, Python 3.15.2, VS Code 1.148.
-- .NET SDK 10.0.404 + рантаймы 6.0.36 / 8.0.34 / 10.0.15 (+WindowsDesktop) в `C:\Program Files\dotnet\`.
-- VS и Installer **удалены** — сборка через `dotnet build` (~1 с). Очищено ~1,34 ГБ в `C:\Users\adm`.
+- Node.js 26.13.1, npm 11.20.0, Git 2.56.1, Python 3.15.3, VS Code 1.148.
+- **pnpm 12.23.0** — установлен глобально через `npm install -g pnpm@12.23.0`.
+- **Corepack отсутствует** (не в PATH). Установка pnpm через npm — рабочий обход.
+- **winget отсутствует** (LTSC без App Installer). Установка .NET — через `dotnet-install.ps1` или установщик.
+- .NET SDK **10.0.405** в `C:\Program Files\dotnet\sdk\`.
+- Рантаймы: `Microsoft.NETCore.App` 6.0.36 / 8.0.34 / **10.0.16**; `Microsoft.WindowsDesktop.App` 6.0.36 / 8.0.34 / **10.0.16**; `Microsoft.AspNetCore.App` 10.0.16.
 - User-env: `DOTNET_ROOT = C:\Program Files\dotnet`, `PYTHONNET_RUNTIME = coreclr`.
 - В каждой новой сессии PowerShell: `$env:PYTHONNET_RUNTIME = "coreclr"`.
+
+**Python-стек:**
+- Python 3.15.3, pip **26.3** (был потерян при переустановке — восстановлен через `python -m ensurepip --upgrade`).
+- pythonnet **3.2.1** (cp311–cp315), clr_loader 0.3.1, cffi 2.1.1, pycparser 3.12.
+- PyDirectInput **1.0.4**.
+
+**Установка .NET (если снова слетит):**
+```powershell
+Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile $env:TEMP\dotnet-install.ps1
+powershell -ExecutionPolicy Bypass -File $env:TEMP\dotnet-install.ps1 -Channel 10.0 -InstallDir "C:\Program Files\dotnet"
+```
+`dotnet-install.ps1` ставит SDK + NETCore + AspNetCore + WindowsDesktop для выбранного канала — отдельный WindowsDesktop-установщик не нужен.
 
 ---
 
 ## ✅ Инструменты
-- **DSH:** `@deepseek-ai/dsh@0.2.3-alpha.4` (alpha), `dsh web` → `http://127.0.0.1:3080/`.
+- **DSH:** `@deepseek-ai/dsh@0.2.2-rc.5`, `dsh web` → `http://127.0.0.1:3080/`.
   - Ошибки `[deepseek-account] response rejected` — косметические.
-  - Откат: `npm install -g @deepseek-ai/dsh@0.2.2-rc.5` + `dsh plugin --profile web update`.
+  - Обновление на alpha.4 — при необходимости: `npm install -g @deepseek-ai/dsh@0.2.3-alpha.4`.
+  - **`dsh plugin --profile web update` требует `pnpm` в PATH.** Если `pnpm` нет — `dsh plugin` падает с `"pnpm" не является внутренней или внешней командой`.
+  - `npm warn install-scripts` (koffi, node-pty, protobufjs, dsh-subprocess-local) — блокировка postinstall в npm 11; при необходимости: `npm install -g --allow-scripts=...`.
   - **DSH умеет ходить в интернет** (web_search/web_fetch, плагины dsh-browser и др.).
-- **OpenSpec:** 2.3.0, 7 навыков в `~/.agents/skills`, команды `/openspec-*` работают.
+- **OpenSpec:** `@fission-ai/openspec@2.4.0` (было 2.3.0).
+  - Установка: `npm install -g @fission-ai/openspec`.
+  - Проверка: `openspec --version` → `2.4.0`.
+  - Профиль `core`, `workflows: propose, explore, apply, update, sync, archive` (+6 опциональных: `new`, `continue`, `ff`, `bulk-archive`, `verify`, `onboard` — через `openspec config profile`).
+  - **Навыки восстановлены:** `openspec update` → 7 навыков в `~/.agents/skills/` (`openspec`, `-apply-change`, `-archive-change`, `-explore`, `-propose`, `-sync-specs`, `-update-change`); DSH их подхватывает, команды `/openspec-*` работают.
+  - `openspec doctor` → `OpenSpec root: ok`.
+  - ⚠️ npm-пакет `openspec` (без scope) — заглушка `0.0.0` без bin, **не ставить**; правильный — `@fission-ai/openspec`.
+  - Официального DSH-плагина (`@fission-ai/dsh-openspec`, `@deepseek-ai/dsh-openspec`) нет.
 - **API-ключ DeepSeek не куплен** — `platform.deepseek.com`, Model ID `deepseek-flash`.
 - **PyDirectInput 1.0.4** установлен (`pip install pydirectinput`).
 
 ---
 
 ## ✅ Sanderling + pythonnet
-- Исходники: `D:\develop\eve\Sanderling-main\implement\read-memory-64-bit\`.
+- Исходники: **`D:\develop\Sanderling-main\implement\read-memory-64-bit\`** (не `eve\Sanderling-main`, как было в v13).
 - `.csproj` (править через **notepad**): `<OutputType>Library</OutputType>`, `<PlatformTarget>x64</PlatformTarget>`, `<TargetFramework>net10.0-windows</TargetFramework>`.
 - Сборка:
   ```powershell
-  cd D:\develop\eve\Sanderling-main\implement\read-memory-64-bit
+  $env:PYTHONNET_RUNTIME = "coreclr"
+  cd D:\develop\Sanderling-main\implement\read-memory-64-bit
   dotnet build .\read-memory-64-bit.csproj -c Release
   dotnet publish .\read-memory-64-bit.csproj -c Release -r win-x64 --self-contained false -o D:\develop\eve\lib
   ```
+- Проверка импорта: `python tools\check_lib.py` → `OK <class 'read_memory_64_bit.EveOnline64'>`.
 - `D:\develop\eve\lib`: `read-memory-64-bit.dll`, `Pine.Core.dll`, `System.Drawing.Common.dll`, `Microsoft.Extensions.*`, `McMaster.Extensions.CommandLineUtils.dll`, `Microsoft.Win32.SystemEvents.dll`, `System.Private.Windows.*.dll`, `runtimes/`, `win/`, `.deps.json`.
-- pythonnet 3.2.1 (cp315), pip 26.3. `OK <class 'read_memory_64_bit.EveOnline64'>` ✅
+- pythonnet 3.2.1 (cp311–cp315), pip 26.3, pydirectinput 1.0.4.
 
 **API `EveOnline64`:**
 | Метод | Сигнатура |
@@ -120,8 +160,9 @@ import read_memory_64_bit as r
 
 ## ✅ Git
 - **GitHub:** https://github.com/rsuleimanov1992-afk/eve, `main`, синхронизировано с `origin/main`.
-- **В git:** `core/`, `tools/`, `check.py`, `README.md`, `PROJECT_STATE.md`, `ABYSS-STAGE-1.md`, `REFACTOR-PLAN.md`, `.gitignore`, `openspec/`, `alternate-ui-static/alternate-ui.html`.
-- **Вне git:** `lib/`, `Sanderling-main/`, `samples/*.json`, `__pycache__/`, `.venv/`, `.vscode/`, `*.log`.
+- **В git:** `core/`, `packs/`, `tools/`, `check.py`, `test_*.py`, `README.md`, `PROJECT_STATE.md`, `ABYSS-STAGE-1.md`, `REFACTOR-PLAN.md`, `.gitignore`, `openspec/`, `alternate-ui-static/alternate-ui.html`, `lib/read-memory-64-bit.dll`, `lib/read-memory-64-bit.pdb`.
+- **Вне git:** `Sanderling-main/` (в `D:\develop\`, не в `eve\`), `samples/*.json`, `__pycache__/`, `.venv/`, `.vscode/`, `*.log`.
+- **safe.directory:** `git config --global --add safe.directory D:/develop/eve` (иначе `fatal: detected dubious ownership`; владелец папки — другой SID).
 
 ---
 
@@ -176,10 +217,13 @@ D:\develop\eve\
 │   ├── actuator.py      MockActuator + PyDirectInputActuator
 │   ├── source.py        SanderlingSource (live, depth=15) + MockSource
 │   └── runtime.py       цикл snapshot → tick → execute
+├── packs\
+│   └── autopilot\       (пусто — v1 в работе)
 ├── tools\
 │   ├── capture.py       PID → samples/*.json
 │   ├── debug.py         Counter типов + LobbyWnd + InfoPanel
 │   ├── inspect_menu.py  структура контекстного меню
+│   ├── check_lib.py     импорт DLL через pythonnet
 │   ├── spike_click.py   координаты окна + Undock (шаг 1)
 │   ├── spike_hover.py   наведение мыши на Undock (шаг 2)
 │   ├── spike_click2.py  клик Undock + проверка через память (шаг 3)
@@ -191,6 +235,10 @@ D:\develop\eve\
 │   ├── with_route.json
 │   ├── with_context_menu_gate.json
 │   └── with_context_menu_station.json
+├── test_actuator.py     (появились в v14)
+├── test_runtime.py
+├── test_runtime_live.py
+├── test_source.py
 ├── check.py
 ├── README.md
 ├── PROJECT_STATE.md     (этот файл)
@@ -199,8 +247,12 @@ D:\develop\eve\
 ├── alternate-ui-static\alternate-ui.html
 ├── openspec\
 ├── lib\                 (DLL)
-├── Sanderling-main\     (исходники)
 └── .gitignore
+```
+
+**Sanderling (вне `eve\`):**
+```
+D:\develop\Sanderling-main\implement\read-memory-64-bit\
 ```
 
 **Статусы:**
@@ -208,8 +260,10 @@ D:\develop\eve\
 |---|---|
 | `core/__init__.py`, `state.py`, `parser.py` | ✅ Phase 1+2 + context_menus |
 | `core/action.py`, `pack.py`, `actuator.py`, `source.py`, `runtime.py` | ✅ готовы, тесты прошли (mock + live) |
-| `tools/capture.py`, `debug.py`, `inspect_menu.py` | ✅ работают live |
+| `packs/autopilot/` | ⏳ пусто (только папка) — v1 пишется с нуля (v14) |
+| `tools/capture.py`, `debug.py`, `inspect_menu.py`, `check_lib.py` | ✅ работают live |
 | `tools/spike_*.py` (5 штук) | ✅ спайки пройдены |
+| `test_*.py` (4 штуки) | ✅ есть (v14) |
 | `check.py` | ✅ работает |
 | `samples/*.json` (5 штук) | ✅ сняты |
 | `README.md`, `PROJECT_STATE.md`, `ABYSS-STAGE-1.md`, `REFACTOR-PLAN.md` | ✅ готовы |
@@ -246,7 +300,14 @@ D:\develop\eve\
 - mock: 3 тика с `StubPack` (Docked → клик Undock) → 3 клика в `MockActuator.log`. ✅
 - live: 5 тиков с `EchoPack` (только NoOp) → 5 NoOp в логе. ✅
 
-**Итог:** core layer полностью рабочий. Все компоненты протестированы отдельно и в связке.
+**Сборка Sanderling (v14):**
+- `dotnet build` → `read-memory-64-bit net10.0-windows успешно выполнено` (4,7 с, 1 warning CS8632).
+- `dotnet publish -r win-x64 --self-contained false -o D:\develop\eve\lib` → DLL обновлён.
+- `python tools\check_lib.py` → `OK <class 'read_memory_64_bit.EveOnline64'>`.
+- `python check.py samples\with_route.json` → `ship_ui=True, markers=18, overviews=1(14), Mettle`.
+- `python -c "from core.source import MockSource; from core.runtime import Runtime; from core.actuator import MockActuator"` → `core OK`.
+
+**Итог:** core layer + DLL полностью рабочие.
 
 ---
 
@@ -306,7 +367,7 @@ D:\develop\eve\
 
 ---
 
-## ⚠️ Главный технический риск — СНИЖЕН (был research → теперь engineering)
+## ⚠️ Главный технический риск — СНИЖЕН (research → engineering)
 
 ~~Слой действий через `pydirectinput` — исследовательская часть.~~ **Доказан на spike (шаги 1–5) + формализован в `core/actuator.py`.**
 
@@ -323,7 +384,8 @@ D:\develop\eve\
 
 ## ⏳ Точка продолжения
 
-1. **Автопилот v1** (следующий шаг). Формальный пакет `packs/autopilot/` на базе core-слоя:
+1. **Импорт DLL — зафиксирован (v14):** `python tools\check_lib.py` → `OK <class 'read_memory_64_bit.EveOnline64'>`. Пересборка проверена (`build` + `publish`).
+2. **Автопилот v1** (следующий шаг). Формальный пакет `packs/autopilot/` на базе core-слоя:
    - `AutopilotPack.tick(gs)` — HFSM: `Docked → Undocking → Idle → Warping/Jumping → Docking`.
    - **Варп-детект (hybrid):** `maneuver_type == "Warp"` → `warp_seen=True`; `warp_seen` + `maneuver_type != "Warp"` **2 тика подряд** → прибыли; таймауты 30 с (не начался) / 60 с (не закончился) → Idle (retry).
    - **Jump:** аналогично + `current_solar_system_name` изменился.
@@ -332,9 +394,9 @@ D:\develop\eve\
    - **Скорость:** `fast_tick` (depth=15) для логики, `full_dump` (depth=999) только перед кликом по маркеру/меню.
    - **Стоп:** `docked && markers == 0`.
    - Образец — `tools/spike_autopilot.py` (доработать до формального v1).
-2. **Phase 3** парсеры (для Бездны): снять `with_targets.json`, `with_inventory.json` → `parse_targets`, `parse_overview_windows` (расширить), `parse_inventory_windows`, `parse_module_button_tooltip`.
-3. **`packs/abyss`** (Kestrel T0 Dark) по `ABYSS-STAGE-1.md`.
-4. **(Опционально)** Разбить `parser.py` → `core/parser/` по `REFACTOR-PLAN.md`.
+3. **Phase 3** парсеры (для Бездны): снять `with_targets.json`, `with_inventory.json` → `parse_targets`, `parse_overview_windows` (расширить), `parse_inventory_windows`, `parse_module_button_tooltip`.
+4. **`packs/abyss`** (Kestrel T0 Dark) по `ABYSS-STAGE-1.md`.
+5. **(Опционально)** Разбить `parser.py` → `core/parser/` по `REFACTOR-PLAN.md`.
 
 ---
 
@@ -361,23 +423,29 @@ InAbyssCombat:
 | `a-bot` | Архитектура на Sanderling |
 | `sanderling-upstream` | Offsets, исходники ядра |
 | `eve-cv-bot` | Альтернатива через CV (резерв) |
+| **`Sanderling-main`** | **Исходники DLL (v14: фактический путь)** |
 
 ---
 
 ## ⚠️ PowerShell-ловушки
 - Многострочные блоки выполняются в обратном порядке → по одной.
 - here-string `@'...'@` ломает порядок → файлы через `notepad`.
+- **Копипаст из чата теряет заглавные и спецсимволы в начале строки** (`$env:PYTHONNET_RUNTIME` → `$env:_`, `D:\...\Sanderling` → `:\...\anderling`). Набирать руками либо писать `.ps1` и запускать файлом.
 - `Select-Object FullName` обрезает `...` → `ForEach-Object { "$($_.FullName)" }`.
 - `$dir` задавать **до** `Get-ChildItem`.
 - `-Filter` с массивом не работает → `ForEach-Object` по одному.
 - `dotnet build/publish` — указывать `.csproj` явно.
 - `.ps1` в UTF-8.
-- Копипаст теряет заглавные — набирать руками.
 - Скрипты в `tools\` делают `sys.path.insert(0, str(Path(__file__).resolve().parent.parent))`.
 - **`SetForegroundWindow`** обязателен перед кликом.
 - **`GetDpiForWindow`** — в **user32.dll** (не shcore).
 - **`MemoryReaderFromLiveProcess(pid)`** — обязателен для `ReadUITreeFromAddress`.
 - `python -c "..."` не понимает `\n` внутри — для многострочных проверок писать файлы.
+- **`dotnet-install.ps1`** ставит SDK + NETCore + AspNetCore + WindowsDesktop канала; отдельный WindowsDesktop-установщик не нужен.
+- **`dsh plugin --profile web update` требует `pnpm` в PATH**; без corepack — `npm install -g pnpm@12.23.0`.
+- **`python -m pip` → `No module named pip`:** восстановить через `python -m ensurepip --upgrade` (или `get-pip.py`).
+- **`git` → `fatal: detected dubious ownership`:** `git config --global --add safe.directory D:/develop/eve` (владелец папки может быть другим SID после переноса).
+- **`npm install -g openspec`** ставит заглушку `0.0.0` без bin — правильный пакет `@fission-ai/openspec`.
 
 ---
 
@@ -385,12 +453,25 @@ InAbyssCombat:
 ```powershell
 cd D:\develop\eve
 $env:PYTHONNET_RUNTIME = "coreclr"
-dsh web
-openspec --version    # 2.3.0
-dsh --version         # 0.2.3-alpha.4
+dsh --version          # 0.2.2-rc.5
+openspec --version     # 2.4.0
+dotnet --list-sdks     # 10.0.405
+pnpm --version         # 12.23.0
+python -m pip show pythonnet  # 3.2.1
 Get-Process exefile | Select-Object Id, MainWindowTitle
 python check.py samples\with_route.json
-python tools\spike_autopilot.py         # v0 (медленный, но работает)
+python tools\check_lib.py              # OK <class 'read_memory_64_bit.EveOnline64'>
+python tools\spike_autopilot.py        # v0 (медленный, но работает)
+```
+
+**Пересборка DLL:**
+```powershell
+$env:PYTHONNET_RUNTIME = "coreclr"
+cd D:\develop\Sanderling-main\implement\read-memory-64-bit
+dotnet build .\read-memory-64-bit.csproj -c Release
+dotnet publish .\read-memory-64-bit.csproj -c Release -r win-x64 --self-contained false -o D:\develop\eve\lib
+cd D:\develop\eve
+python tools\check_lib.py
 ```
 
 **Core layer — тест связки (без EVE):**
