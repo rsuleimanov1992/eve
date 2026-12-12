@@ -1,0 +1,124 @@
+Понял. Начинаем с чистого листа, но **не с нуля по окружению** — SDK, pythonnet, pydirectinput, пути и знания уже есть, их тратить заново не нужно. «Заново» = пересобрать DLL, зафиксировать минимальный проверенный core и только потом писать пакет. Вот пошаговый план с критерием «готово» на каждом шаге.
+
+## 🗂️ Шаг 0 — зафиксировать старый код, чтобы не потерять
+
+Не удалять, а отложить:
+
+```powershell
+cd D:\develop\eve
+git add -A
+git commit -m "snapshot before rebuild v15"
+git tag v14-snapshot
+git checkout -b rebuild-v15
+```
+
+Старый код остаётся в `main` / теге `v14-snapshot` как референс. В новой ветке можно смело ломать.
+
+**Готово:** `git log --oneline -3` показывает коммит и тег; `git branch` показывает `rebuild-v15`.
+
+## 🧱 Шаг 1 — пересобрать DLL Sanderling
+
+```powershell
+$env:PYTHONNET_RUNTIME = "coreclr"
+cd D:\develop\Sanderling-main\implement\read-memory-64-bit
+dotnet build .\read-memory-64-bit.csproj -c Release
+dotnet publish .\read-memory-64-bit.csproj -c Release -r win-x64 --self-contained false -o D:\develop\eve\lib
+cd D:\develop\eve
+python tools\check_lib.py
+```
+
+**Готово:** `build` и `publish` без ошибок, `check_lib.py` → `OK <class 'read_memory_64_bit.EveOnline64'>`.
+
+## 🔌 Шаг 2 — проверить живое чтение памяти
+
+EVE запущен, персонаж в доке или в космосе.
+
+```powershell
+Get-Process exefile | Select-Object Id, MainWindowTitle
+```
+
+Записать PID. Затем **один** полный дамп в статичном состоянии (в доке или стоя в космосе — не в варпе):
+
+```powershell
+python tools\capture.py <PID> samples\v15_docked_full.json
+```
+
+**Готово:** файл создан, размер > 1 МБ, `python -c "import json; d=json.load(open('samples/v15_docked_full.json',encoding='utf-8')); print(d['pythonObjectTypeName'])"` печатает корневой тип.
+
+## 🌳 Шаг 3 — новый `core/tree.py` (только дерево, без парсеров)
+
+С нуля, минимально: `UITreeNode` (dataclass), `UITreeNodeWithDisplayRegion`, обход (`list_descendants`, `list_children`), регионы (`_displayX/Y/Width/Height`), `center_from_region`. **Никаких** `ShipUI`, `Overview`, `ContextMenu` — только инфраструктура.
+
+**Готово:** на `samples/v15_docked_full.json` функция `list_descendants(root)` возвращает > 1000 узлов, у корня `total_display_region` совпадает с размером окна (1600×1000).
+
+## 📄 Шаг 4 — новый `core/state.py` (контракт, только нужное для автопилота)
+
+Только то, что реально использует автопилот v1, с `Optional` везде:
+
+```python
+ParsedUserInterface: ui_tree, ship_ui, station_window, info_panel_route, context_menus
+ShipUI: ui_node, maneuver_type: Optional[str], hitpoints_percent: Optional[Hitpoints]
+StationWindow: ui_node, undock_button, abort_undock_button
+InfoPanelRoute: ui_node, route_element_marker: list
+ContextMenu: ui_node, entries
+```
+
+**Готово:** `python -c "from core.state import ParsedUserInterface, ShipUI; print('ok')"`.
+
+## 🔍 Шаг 5 — новый `core/parser.py` (только 5 парсеров)
+
+Строго по одному, с проверкой после каждого:
+
+1. `parse_station_window` (LobbyWnd → undock / undocking).
+2. `parse_info_panel_route` (InfoPanelRoute → AutopilotDestinationIcon).
+3. `parse_context_menus` (l_menu → ContextMenu → MenuEntryView).
+4. `parse_ship_ui` — **сразу устойчивый**: `hitpoints_percent` может быть `None`, indication парсится **независимо** от gauges (Фикс A из прошлого сообщения).
+5. `parse_user_interface_from_ui_tree` — собирает всё вместе.
+
+**Готово:** на `samples/v15_docked_full.json` → `station_window` есть, `undock_button` есть, `ship_ui is None` (в доке), `info_panel_route` есть (маркеров может быть 0). `parse_context_menus` возвращает `[]` в доке.
+
+## 🧪 Шаг 6 — снимок варпа и проверка `maneuver_type`
+
+Запустить `tools/capture_on_condition.py` (новый, маленький): цикл `depth=15` каждые 200 мс, при `maneuver_type == "Warp"` сохранить кадр в `samples/v15_warping.json`.
+
+**Готово:** на `v15_warping.json` парсер выдаёт `ship_ui.maneuver_type == "Warp"`. Если `None` — поднять глубину до `depth=20` и повторить. Если и там `None` — indication не в дереве, фиксируем как известное ограничение (тогда детект только через `Phase.WAITING` + таймаут).
+
+## 🎮 Шаг 7 — новый `core/actuator.py` (только 2 действия)
+
+`ClickAt(x, y)`, `RightClickAt(x, y)`. `MockActuator` пишет лог, `PyDirectInputActuator` — `SetForegroundWindow` + `SetProcessDpiAwareness(2)` + `moveTo` → `sleep(0.1)` → `click`. Ничего больше.
+
+**Готово:** `MockActuator` пишет клики в лог; `PyDirectInputActuator` на ручном тесте кликает по кнопке `Undock` (один раз, вручную).
+
+## 📦 Шаг 8 — новый `packs/autopilot/pack.py` (только HFSM с фазами)
+
+Фазы: `DOCKED → UNDOCKING → IDLE → WAITING → DOCKING → DONE`. Ровно как в Фиксе B:
+- `maneuver_type in ("Warp", "Jump")` → `NoOp`.
+- `Phase.WAITING` → `NoOp` до таймаута.
+- `Phase.UNDOCKING` → `NoOp` до исчезновения `station_window` + 2 тика `_settle`.
+- `ship_ui is None` → `NoOp`.
+- Маршрут: ПКМ по `markers[0]` → пункт меню по `startswith("Jump Through Stargate")` / `"Warp to Within"` / `"Dock"` (для последнего).
+
+**Готово (mock):** на сэмплах `docked` → `with_route` → `in_space` пакет за 5–10 тиков выдаёт правильную последовательность действий в `MockActuator.log`, без кликов в состоянии «варпаю».
+
+## 🚀 Шаг 9 — первый live-прогон
+
+Один маршрут, 2–3 прыжка, наблюдение. Критерии:
+
+- После `Undock` — **ноль кликов**, пока `station_window` не исчез и не прошло 2 тика.
+- Во время `Warp` / `Jump` — **ноль кликов** по маркерам.
+- После прибытия — ровно один ПКМ + один клик по меню на маркер.
+- Никаких `esc`-retry вхолостую.
+
+**Готово:** маршрут пройден без «слепых» кликов. Если где-то кликает — смотрим лог и правим `Phase`.
+
+## 📋 Что НЕ делаем на этом этапе
+
+- Не трогаем `Overview`, `Targets`, `Inventory`, `ModuleButtonTooltip` — это Phase 3, после стабильного автопилота.
+- Не пишем `capture.py` заново — старый годится.
+- Не переписываем `source.py` / `runtime.py` — они рабочие; максимум поднимем `depth=20` для логических тиков, если Шаг 6 покажет обрезку.
+
+## ❓ С чего начинаем прямо сейчас
+
+Предлагаю **Шаг 0 + Шаг 1** (снапшот + пересборка DLL) — это 10–15 минут, и после них точно известно, что фундамент чистый. Дальше по одному шагу, с проверкой на каждом.
+
+Хотите — начнём с Шага 0 прямо сейчас: я дам точные команды под ваш PowerShell (с учётом ловушек из `PROJECT_STATE.md`), вы выполните, покажете вывод, и перейдём к Шагу 1.
